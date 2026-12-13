@@ -6,15 +6,34 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+const val METHOD_NONE = 0      // alert only
+const val METHOD_DIRECT = 1    // WifiManager.setWifiEnabled(false)  ("Wi-Fi control")
+const val METHOD_ACCESS = 2    // accessibility service taps the Wi-Fi switch
+const val METHOD_VPN = 3       // local VPN that drops all traffic
+const val METHOD_OPEN = 4      // just open the Wi-Fi panel
+
 data class AppSettings(
     val warnMB: Int = 500,
     val maxMB: Int = 1000,
     val monitoring: Boolean = true,
-    val soundEnabled: Boolean = true,
-    /** null = default notification sound, "" = silent, otherwise a sound URI */
-    val soundUri: String? = null,
+    val warnEnabled: Boolean = true,
+    val maxEnabled: Boolean = true,
     val popupEnabled: Boolean = true,
-    val autoOpenWifi: Boolean = true,
+    val soundEnabled: Boolean = true,
+    /** null = built-in sound, "" = silent, otherwise a sound URI */
+    val warnSound: String? = null,
+    val maxSound: String? = null,
+    /** 0 = alarm volume, 1 = media volume, 2 = notification volume */
+    val soundStream: Int = 0,
+    val repeatSound: Boolean = false,
+    val stopMethod: Int = METHOD_DIRECT,
+    val fallback: Boolean = true,
+    val graceSeconds: Int = 5,
+    /** re-apply every N minutes if Wi-Fi is switched on again (0 = never) */
+    val repeatMinutes: Int = 5,
+    val startOnBoot: Boolean = true,
+    /** 0 = follow system, 1 = light, 2 = dark */
+    val themeMode: Int = 0,
 )
 
 data class UsageState(
@@ -26,7 +45,7 @@ data class UsageState(
 
 /**
  * Single source of truth for settings and usage. The UI, the background service
- * and the alert screen all read from here, so numbers can never go out of sync.
+ * and the alert screens all read from here, so numbers can never go out of sync.
  */
 object Store {
     private lateinit var prefs: SharedPreferences
@@ -40,14 +59,25 @@ object Store {
     fun init(context: Context) {
         if (ready) return
         prefs = context.applicationContext.getSharedPreferences("wifi_guard", Context.MODE_PRIVATE)
+        val d = AppSettings()
         _settings.value = AppSettings(
-            warnMB = prefs.getInt("warnMB", 500),
-            maxMB = prefs.getInt("maxMB", 1000),
-            monitoring = prefs.getBoolean("monitoring", true),
-            soundEnabled = prefs.getBoolean("soundEnabled", true),
-            soundUri = prefs.getString("soundUri", null),
-            popupEnabled = prefs.getBoolean("popupEnabled", true),
-            autoOpenWifi = prefs.getBoolean("autoOpenWifi", true),
+            warnMB = prefs.getInt("warnMB", d.warnMB),
+            maxMB = prefs.getInt("maxMB", d.maxMB),
+            monitoring = prefs.getBoolean("monitoring", d.monitoring),
+            warnEnabled = prefs.getBoolean("warnEnabled", d.warnEnabled),
+            maxEnabled = prefs.getBoolean("maxEnabled", d.maxEnabled),
+            popupEnabled = prefs.getBoolean("popupEnabled", d.popupEnabled),
+            soundEnabled = prefs.getBoolean("soundEnabled", d.soundEnabled),
+            warnSound = prefs.getString("warnSound", null),
+            maxSound = prefs.getString("maxSound", null),
+            soundStream = prefs.getInt("soundStream", d.soundStream),
+            repeatSound = prefs.getBoolean("repeatSound", d.repeatSound),
+            stopMethod = prefs.getInt("stopMethod", d.stopMethod),
+            fallback = prefs.getBoolean("fallback", d.fallback),
+            graceSeconds = prefs.getInt("graceSeconds", d.graceSeconds),
+            repeatMinutes = prefs.getInt("repeatMinutes", d.repeatMinutes),
+            startOnBoot = prefs.getBoolean("startOnBoot", d.startOnBoot),
+            themeMode = prefs.getInt("themeMode", d.themeMode),
         )
         val history = (prefs.getString("history", "") ?: "")
             .split(';')
@@ -71,10 +101,20 @@ object Store {
             .putInt("warnMB", new.warnMB)
             .putInt("maxMB", new.maxMB)
             .putBoolean("monitoring", new.monitoring)
-            .putBoolean("soundEnabled", new.soundEnabled)
-            .putString("soundUri", new.soundUri)
+            .putBoolean("warnEnabled", new.warnEnabled)
+            .putBoolean("maxEnabled", new.maxEnabled)
             .putBoolean("popupEnabled", new.popupEnabled)
-            .putBoolean("autoOpenWifi", new.autoOpenWifi)
+            .putBoolean("soundEnabled", new.soundEnabled)
+            .putString("warnSound", new.warnSound)
+            .putString("maxSound", new.maxSound)
+            .putInt("soundStream", new.soundStream)
+            .putBoolean("repeatSound", new.repeatSound)
+            .putInt("stopMethod", new.stopMethod)
+            .putBoolean("fallback", new.fallback)
+            .putInt("graceSeconds", new.graceSeconds)
+            .putInt("repeatMinutes", new.repeatMinutes)
+            .putBoolean("startOnBoot", new.startOnBoot)
+            .putInt("themeMode", new.themeMode)
             .apply()
         // When monitoring is switched off, forget the baseline so that traffic
         // used while paused is not added to today's counter later.

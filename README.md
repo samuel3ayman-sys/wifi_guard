@@ -1,11 +1,14 @@
-# Wi-Fi Data Guard (native Android, Kotlin + Jetpack Compose)
+# Wi-Fi Data Guard 1.1 (native Android, Kotlin + Jetpack Compose)
 
-Counts your daily Wi-Fi traffic in the background and alerts you at a warning limit and at a maximum limit,
-on top of any app (Facebook, YouTube, ...), with sound, pop-up, and a one-tap shortcut to the Wi-Fi panel.
+## Build the APK with GitHub
+1. Copy ALL files of this project into your repo (replace the old ones) and push to `main`.
+2. GitHub > Actions > "Build APK" > latest run > Artifacts > `WifiDataGuard-APK`.
+3. FIRST install of this version: uninstall the current app once (the signing key changed).
+   From now on every new build installs over the old one and keeps your settings.
 
-## Build the APK with GitHub (no Android Studio needed)
-1. Delete the old Capacitor files from your repo (or create a new repo) and copy ALL files of this project into it.
-2. `git add . && git commit -m "native app" && git push`
-3. GitHub > Actions > "Build APK" > open the latest run > Artifacts > download `WifiDataGuard-APK`.
-4. Unzip, copy `app-debug.apk` to the phone, install (allow "install unknown apps").
-5. Open the app once, allow notifications, then use the Action tab > Permissions to fix anything amber.
+## Tabs
+- Dashboard: usage ring, 7-day chart, monitoring switch, unblock button when VPN block is active.
+- Limits: type warning / maximum, press **Save limits**.
+- Action: alerts, pop-up, sounds (your limit.mp3 / max_limit.mp3 built in, or any sound/file from the phone),
+  stop method (Wi-Fi control / Accessibility / VPN block / open settings), wait time, repeat, preview buttons.
+- Settings: light / dark / system, start on boot, permissions, Xiaomi tips, reset.

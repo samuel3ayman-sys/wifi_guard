@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wi-Fi Data Guard</string>
+    <string name="accessibility_desc">Used only when your Wi-Fi limit is reached: opens the Wi-Fi panel and switches Wi-Fi off for you. It does not read or store anything.</string>
+</resources>

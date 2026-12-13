@@ -3,8 +3,6 @@ package com.samuel.wifidataguard
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -86,20 +84,15 @@ class AlertActivity : ComponentActivity() {
     private fun handle(i: Intent) {
         level = i.getIntExtra(Alerts.EXTRA_LEVEL, Alerts.LEVEL_MAX)
         usedBytes = i.getLongExtra(Alerts.EXTRA_BYTES, Store.usage.value.bytes)
-        if (level == Alerts.LEVEL_MAX && Store.settings.value.autoOpenWifi) {
-            Handler(Looper.getMainLooper()).postDelayed({
-                if (!isFinishing) openWifiSettings(this)
-            }, 1500)
-        }
     }
 
     private fun dismiss() {
-        AlertPlayer.stop()
+        SoundPlayer.stop()
         finish()
     }
 
     override fun onDestroy() {
-        AlertPlayer.stop()
+        SoundPlayer.stop()
         super.onDestroy()
     }
 }
@@ -168,7 +161,7 @@ private fun AlertCard(
                     Button(
                         onClick = onOpenWifi,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Pal.Bg),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Pal.OnAccent),
                     ) { Text("Open Wi-Fi settings", fontWeight = FontWeight.Bold) }
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {

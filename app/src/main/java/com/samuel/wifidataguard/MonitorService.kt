@@ -97,6 +97,18 @@ class MonitorService : Service() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         Store.init(context)
-        if (Store.settings.value.monitoring) MonitorService.start(context)
+        val s = Store.settings.value
+        if (s.monitoring && s.startOnBoot) MonitorService.start(context)
+    }
+}
+
+/** Turns monitoring on/off everywhere (service, VPN block, setting). */
+fun setMonitoring(ctx: Context, on: Boolean) {
+    Store.updateSettings { it.copy(monitoring = on) }
+    if (on) {
+        MonitorService.start(ctx)
+    } else {
+        MonitorService.stop(ctx)
+        BlockVpnService.stop(ctx)
     }
 }

@@ -10,9 +10,21 @@ android {
     defaultConfig {
         applicationId = "com.samuel.wifidataguard"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        // targetSdk 28 on purpose: apps targeting Android 10+ are not allowed to switch Wi-Fi off
+        // (WifiManager.setWifiEnabled always returns false). Targeting 28 keeps that "Wi-Fi control" working.
+        targetSdk = 28
+        versionCode = 2
+        versionName = "1.1.0"
+    }
+
+    // Same signing key on every GitHub build, so a new APK installs OVER the old one and keeps your settings.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

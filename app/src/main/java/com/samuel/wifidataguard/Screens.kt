@@ -1,15 +1,9 @@
 package com.samuel.wifidataguard
 
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.media.RingtoneManager
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -38,16 +30,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,13 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -97,71 +82,6 @@ fun statusLabel(st: Status): String = when (st) {
     Status.PAUSED -> "Monitoring paused"
 }
 
-// ------------------------------------------------------------------ shared pieces
-
-@Composable
-private fun Page(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun SectionCard(
-    modifier: Modifier = Modifier,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Pal.Card),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-    }
-}
-
-@Composable
-private fun H1(text: String, sub: String? = null) {
-    Column {
-        Text(text, color = Pal.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        if (sub != null) Text(sub, color = Pal.Muted, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) Pal.Text else Pal.Muted, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Pal.Muted, fontSize = 13.sp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Pal.Bg,
-                checkedTrackColor = Pal.Cyan,
-                uncheckedThumbColor = Pal.Muted,
-                uncheckedTrackColor = Pal.Track,
-                uncheckedBorderColor = Pal.Track,
-            ),
-        )
-    }
-}
-
 // ------------------------------------------------------------------ dashboard
 
 @Composable
@@ -169,14 +89,9 @@ fun DashboardScreen() {
     val ctx = LocalContext.current
     val s by Store.settings.collectAsState()
     val u by Store.usage.collectAsState()
+    val blocked by BlockState.active.collectAsState()
+    val tick = rememberResumeTick()
 
-    var tick by remember { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
-    }
     // refresh the counter every time the app comes to the foreground
     LaunchedEffect(tick) {
         withContext(Dispatchers.Default) {
@@ -191,6 +106,21 @@ fun DashboardScreen() {
 
     Page {
         H1("Wi-Fi Data Guard", LocalDate.now().toString())
+
+        if (blocked) {
+            SectionCard {
+                Text("Internet is blocked", color = Pal.Red, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    "The VPN block is active, so no app has internet. It releases itself when Wi-Fi disconnects or a new day starts.",
+                    color = Pal.Muted, fontSize = 13.sp,
+                )
+                Button(
+                    onClick = { BlockVpnService.stop(ctx) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Pal.Red, contentColor = Pal.OnAccent),
+                ) { Text("Unblock internet", fontWeight = FontWeight.Bold) }
+            }
+        }
 
         SectionCard {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -238,10 +168,7 @@ fun DashboardScreen() {
                 title = "Background monitoring",
                 subtitle = if (s.monitoring) "Running, checks every 15 seconds, even in other apps" else "Paused, nothing is counted",
                 checked = s.monitoring,
-                onChange = { on ->
-                    Store.updateSettings { it.copy(monitoring = on) }
-                    if (on) MonitorService.start(ctx) else MonitorService.stop(ctx)
-                },
+                onChange = { on -> setMonitoring(ctx, on) },
             )
         }
 
@@ -291,6 +218,8 @@ private fun UsageRing(usedMB: Double, s: AppSettings, status: Status) {
     val animated by animateFloatAsState(frac, label = "ring")
     val color = statusColor(status)
     val warnFrac = (s.warnMB.toFloat() / s.maxMB).coerceIn(0f, 1f)
+    val track = Pal.Track
+    val marker = Pal.Amber
 
     Box(Modifier.size(230.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -298,7 +227,7 @@ private fun UsageRing(usedMB: Double, s: AppSettings, status: Status) {
             val topLeft = Offset(stroke, stroke)
             val arcSize = Size(size.width - stroke * 2, size.height - stroke * 2)
             drawArc(
-                color = Pal.Track, startAngle = 135f, sweepAngle = 270f, useCenter = false,
+                color = track, startAngle = 135f, sweepAngle = 270f, useCenter = false,
                 topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round),
             )
             if (animated > 0.001f) {
@@ -315,7 +244,7 @@ private fun UsageRing(usedMB: Double, s: AppSettings, status: Status) {
             val inner = r - stroke * 0.8f
             val outer = r + stroke * 0.8f
             drawLine(
-                color = Pal.Amber,
+                color = marker,
                 start = Offset(cx + (inner * cos(angle)).toFloat(), cy + (inner * sin(angle)).toFloat()),
                 end = Offset(cx + (outer * cos(angle)).toFloat(), cy + (outer * sin(angle)).toFloat()),
                 strokeWidth = 3.dp.toPx(),
@@ -380,14 +309,17 @@ private fun dayLabel(d: String): String = try {
 
 @Composable
 fun LimitsScreen() {
+    val ctx = LocalContext.current
     val s by Store.settings.collectAsState()
     val u by Store.usage.collectAsState()
+
+    // what you type is a draft until you press "Save limits"
     var warnText by remember { mutableStateOf(s.warnMB.toString()) }
     var maxText by remember { mutableStateOf(s.maxMB.toString()) }
-
-    // keep the text boxes in sync when the stored values change (e.g. presets)
-    LaunchedEffect(s.warnMB) { if (warnText.toIntOrNull() != s.warnMB) warnText = s.warnMB.toString() }
-    LaunchedEffect(s.maxMB) { if (maxText.toIntOrNull() != s.maxMB) maxText = s.maxMB.toString() }
+    LaunchedEffect(s.warnMB, s.maxMB) {
+        warnText = s.warnMB.toString()
+        maxText = s.maxMB.toString()
+    }
 
     val w = warnText.toIntOrNull()
     val m = maxText.toIntOrNull()
@@ -398,18 +330,11 @@ fun LimitsScreen() {
         m > 1_000_000 -> "Too large"
         else -> null
     }
-
-    // saves immediately, so every part of the app uses the new numbers at once
-    fun commit(newWarn: String, newMax: String) {
-        val nw = newWarn.toIntOrNull()
-        val nm = newMax.toIntOrNull()
-        if (nw != null && nm != null && nw >= 1 && nm > nw && nm <= 1_000_000) {
-            Store.updateSettings { it.copy(warnMB = nw, maxMB = nm) }
-        }
-    }
+    val valid = warnErr == null && maxErr == null
+    val dirty = w != s.warnMB || m != s.maxMB
 
     Page {
-        H1("Limits", "Daily Wi-Fi data. Saved automatically and applied immediately.")
+        H1("Limits", "Daily Wi-Fi data. Type the numbers, then press Save.")
 
         SectionCard {
             LimitEditor(
@@ -417,11 +342,8 @@ fun LimitsScreen() {
                 color = Pal.Amber,
                 text = warnText,
                 error = warnErr,
-                onText = { warnText = it.filter(Char::isDigit).take(7); commit(warnText, maxText) },
-                onStep = { d ->
-                    val v = ((warnText.toIntOrNull() ?: s.warnMB) + d).coerceAtLeast(1)
-                    warnText = v.toString(); commit(warnText, maxText)
-                },
+                onText = { warnText = it.filter(Char::isDigit).take(7) },
+                onStep = { d -> warnText = (((warnText.toIntOrNull() ?: s.warnMB) + d).coerceAtLeast(1)).toString() },
             )
             HorizontalDivider(color = Pal.Track)
             LimitEditor(
@@ -429,28 +351,62 @@ fun LimitsScreen() {
                 color = Pal.Red,
                 text = maxText,
                 error = maxErr,
-                onText = { maxText = it.filter(Char::isDigit).take(7); commit(warnText, maxText) },
-                onStep = { d ->
-                    val v = ((maxText.toIntOrNull() ?: s.maxMB) + d).coerceAtLeast(2)
-                    maxText = v.toString(); commit(warnText, maxText)
-                },
+                onText = { maxText = it.filter(Char::isDigit).take(7) },
+                onStep = { d -> maxText = (((maxText.toIntOrNull() ?: s.maxMB) + d).coerceAtLeast(2)).toString() },
             )
         }
 
         SectionCard {
             Text("Quick presets", color = Pal.Text, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(500 to 1000, 1024 to 2048, 2048 to 3072).forEach { (a, b) ->
                     AssistChip(
-                        onClick = {
-                            warnText = a.toString(); maxText = b.toString()
-                            Store.updateSettings { it.copy(warnMB = a, maxMB = b) }
+                        onClick = { warnText = a.toString(); maxText = b.toString() },
+                        label = {
+                            Text(
+                                "${formatMB(a.toDouble())} / ${formatMB(b.toDouble())}",
+                                fontSize = 12.sp, maxLines = 1, softWrap = false,
+                            )
                         },
-                        label = { Text("${formatMB(a.toDouble())} / ${formatMB(b.toDouble())}", fontSize = 12.sp) },
                         colors = AssistChipDefaults.assistChipColors(labelColor = Pal.Text),
                     )
                 }
             }
+        }
+
+        if (dirty) {
+            Text("You have unsaved changes.", color = Pal.Amber, fontSize = 13.sp)
+        }
+        Button(
+            onClick = {
+                val nw = w
+                val nm = m
+                if (nw != null && nm != null) {
+                    Store.updateSettings { it.copy(warnMB = nw, maxMB = nm) }
+                    toast(ctx, "Limits saved")
+                }
+            },
+            enabled = valid && dirty,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Pal.Cyan,
+                contentColor = Pal.OnAccent,
+                disabledContainerColor = Pal.CardAlt,
+                disabledContentColor = Pal.Muted,
+            ),
+        ) { Text("Save limits", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+
+        if (dirty) {
+            TextButton(
+                onClick = { warnText = s.warnMB.toString(); maxText = s.maxMB.toString() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Discard changes", color = Pal.Muted) }
         }
 
         SectionCard {
@@ -512,123 +468,5 @@ private fun LimitEditor(
                 shape = RoundedCornerShape(14.dp),
             ) { Text("+", fontSize = 24.sp, color = Pal.Text) }
         }
-    }
-}
-
-// ------------------------------------------------------------------ action
-
-@Composable
-fun ActionScreen() {
-    val ctx = LocalContext.current
-    val s by Store.settings.collectAsState()
-
-    var tick by remember { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
-    }
-    val perms = remember(tick) { Permissions.all(ctx) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            @Suppress("DEPRECATION")
-            val uri: Uri? = r.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            Store.updateSettings { it.copy(soundUri = uri?.toString() ?: "") }
-        }
-    }
-
-    Page {
-        H1("Action", "What happens when a limit is reached.")
-
-        SectionCard {
-            ToggleRow(
-                title = "Pop-up window",
-                subtitle = "Show the alert on top of whatever app you are using",
-                checked = s.popupEnabled,
-                onChange = { v -> Store.updateSettings { it.copy(popupEnabled = v) } },
-            )
-            HorizontalDivider(color = Pal.Track)
-            ToggleRow(
-                title = "Open Wi-Fi settings at the limit",
-                subtitle = "Opens the Wi-Fi panel so you can switch Wi-Fi off in one tap",
-                checked = s.autoOpenWifi,
-                onChange = { v -> Store.updateSettings { it.copy(autoOpenWifi = v) } },
-            )
-            HorizontalDivider(color = Pal.Track)
-            ToggleRow(
-                title = "Play sound",
-                subtitle = "Off = notification only",
-                checked = s.soundEnabled,
-                onChange = { v -> Store.updateSettings { it.copy(soundEnabled = v) } },
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Alert sound", color = if (s.soundEnabled) Pal.Text else Pal.Muted, fontWeight = FontWeight.Medium)
-                    Text(soundTitle(ctx, s.soundUri), color = Pal.Muted, fontSize = 13.sp)
-                }
-                TextButton(
-                    enabled = s.soundEnabled,
-                    onClick = {
-                        val existing: Uri? = when (s.soundUri) {
-                            null -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                            "" -> null
-                            else -> Uri.parse(s.soundUri)
-                        }
-                        val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alert sound")
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
-                        }
-                        picker.launch(i)
-                    },
-                ) { Text("Change", color = if (s.soundEnabled) Pal.Cyan else Pal.Muted) }
-            }
-        }
-
-        SectionCard {
-            Text("Good to know", color = Pal.Text, fontWeight = FontWeight.Bold)
-            Text(
-                "Android does not let apps switch Wi-Fi off by themselves. At the limit the app opens the Wi-Fi panel on top of your current app, and you turn it off with one tap. If Wi-Fi is still on, the alert repeats every 10 minutes.",
-                color = Pal.Muted, fontSize = 13.sp,
-            )
-        }
-
-        SectionCard {
-            Text("Permissions", color = Pal.Text, fontWeight = FontWeight.Bold)
-            perms.forEach { p ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (p.granted) Pal.Green else Pal.Amber)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.title, color = Pal.Text, fontWeight = FontWeight.Medium)
-                        Text(p.desc, color = Pal.Muted, fontSize = 12.sp)
-                    }
-                    if (!p.granted) TextButton(onClick = { p.fix(ctx) }) { Text("Fix", color = Pal.Cyan) }
-                    else Text("OK", color = Pal.Green, fontSize = 13.sp)
-                }
-            }
-        }
-    }
-}
-
-private fun soundTitle(ctx: Context, uriStr: String?): String = when {
-    uriStr == null -> "Default notification sound"
-    uriStr.isEmpty() -> "Silent"
-    else -> try {
-        RingtoneManager.getRingtone(ctx, Uri.parse(uriStr))?.getTitle(ctx) ?: "Custom sound"
-    } catch (_: Exception) {
-        "Custom sound"
     }
 }

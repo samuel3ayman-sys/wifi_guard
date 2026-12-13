@@ -14,8 +14,6 @@ import kotlin.math.abs
  * Limits are read from [Store] on every tick, so changes apply immediately.
  */
 object UsageEngine {
-    private const val REALERT_MS = 10 * 60 * 1000L
-
     private fun wifiTotalBytes(): Long {
         val mobileRx = TrafficStats.getMobileRxBytes()
         val mobileTx = TrafficStats.getMobileTxBytes()
@@ -47,6 +45,7 @@ object UsageEngine {
             u = UsageState(today, 0L, hist)
             Store.warnAlerted = false
             Store.lastMaxAlertAt = 0L
+            BlockVpnService.stop(ctx) // a new day starts with the internet unblocked
         }
 
         // ---- count new Wi-Fi traffic since the last tick ----
@@ -57,8 +56,8 @@ object UsageEngine {
             val rebooted = last >= 0 && abs(bootTime - Store.bootTime) > 120_000L
             var delta = 0L
             when {
-                last < 0 -> Store.lastTotal = cur                       // first sample, just set baseline
-                rebooted -> { delta = cur; Store.lastTotal = cur }     // counters restarted at boot
+                last < 0 -> Store.lastTotal = cur
+                rebooted -> { delta = cur; Store.lastTotal = cur }
                 cur >= last -> { delta = cur - last; Store.lastTotal = cur }
                 // cur < last without reboot = tiny read glitch, ignore it
             }
@@ -72,16 +71,23 @@ object UsageEngine {
         // ---- decide on alerts ----
         val usedMB = u.bytes / 1048576.0
         if (usedMB < s.warnMB) Store.warnAlerted = false
-        if (usedMB < s.maxMB) Store.lastMaxAlertAt = 0L
+        if (usedMB < s.maxMB) {
+            Store.lastMaxAlertAt = 0L
+            // limit was raised or the counter was reset: release the VPN block
+            BlockVpnService.stop(ctx)
+        }
 
-        if (usedMB >= s.maxMB) {
+        if (usedMB >= s.maxMB && s.maxEnabled) {
             val first = Store.lastMaxAlertAt == 0L
-            val repeat = isWifiConnected(ctx) && now - Store.lastMaxAlertAt >= REALERT_MS
+            val repeat = s.repeatMinutes > 0 &&
+                !BlockState.active.value &&
+                isWifiConnected(ctx) &&
+                now - Store.lastMaxAlertAt >= s.repeatMinutes * 60_000L
             if (first || repeat) {
                 Store.lastMaxAlertAt = now
                 Alerts.fire(ctx, Alerts.LEVEL_MAX, u.bytes, s)
             }
-        } else if (usedMB >= s.warnMB && !Store.warnAlerted) {
+        } else if (usedMB >= s.warnMB && usedMB < s.maxMB && s.warnEnabled && !Store.warnAlerted) {
             Store.warnAlerted = true
             Alerts.fire(ctx, Alerts.LEVEL_WARN, u.bytes, s)
         }

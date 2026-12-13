@@ -5,11 +5,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.Ringtone
-import android.media.RingtoneManager
-import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import java.util.Locale
@@ -30,39 +28,6 @@ fun openWifiSettings(ctx: Context) {
             ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(flags))
         } catch (_: Exception) {
         }
-    }
-}
-
-object AlertPlayer {
-    private var ringtone: Ringtone? = null
-
-    @Synchronized
-    fun play(ctx: Context, uriStr: String?) {
-        stop()
-        if (uriStr != null && uriStr.isEmpty()) return // silent
-        try {
-            val uri = if (uriStr == null) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) else Uri.parse(uriStr)
-            val r = RingtoneManager.getRingtone(ctx.applicationContext, uri) ?: return
-            try {
-                r.audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            } catch (_: Exception) {
-            }
-            r.play()
-            ringtone = r
-        } catch (_: Exception) {
-        }
-    }
-
-    @Synchronized
-    fun stop() {
-        try {
-            ringtone?.stop()
-        } catch (_: Exception) {
-        }
-        ringtone = null
     }
 }
 
@@ -103,10 +68,14 @@ object Alerts {
             ctx, 0, Intent(ctx, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Builder(ctx, CH_MONITOR)
+        val blocked = BlockState.active.value
+        val b = NotificationCompat.Builder(ctx, CH_MONITOR)
             .setSmallIcon(R.drawable.ic_stat_wifi)
-            .setContentTitle("Wi-Fi today: ${formatMB(usedMB)}")
-            .setContentText("Warning at ${formatMB(s.warnMB.toDouble())} \u2022 Limit ${formatMB(s.maxMB.toDouble())}")
+            .setContentTitle(if (blocked) "Internet blocked (VPN)" else "Wi-Fi today: ${formatMB(usedMB)}")
+            .setContentText(
+                if (blocked) "Used ${formatMB(usedMB)} today. Tap Unblock to restore internet."
+                else "Warning at ${formatMB(s.warnMB.toDouble())} \u2022 Limit ${formatMB(s.maxMB.toDouble())}"
+            )
             .setProgress(s.maxMB, usedMB.toInt().coerceIn(0, s.maxMB), false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -114,7 +83,15 @@ object Alerts {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(open)
-            .build()
+        if (blocked) {
+            val stop = PendingIntent.getService(
+                ctx, 5,
+                Intent(ctx, BlockVpnService::class.java).setAction(BlockVpnService.ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            b.addAction(0, "Unblock internet", stop)
+        }
+        return b.build()
     }
 
     fun alertIntent(ctx: Context, level: Int, bytes: Long): Intent =
@@ -132,6 +109,7 @@ object Alerts {
         else
             "You used ${formatBytes(bytes)} today. Warning limit of ${formatMB(s.warnMB.toDouble())} passed."
 
+        val overlayOk = s.popupEnabled && OverlayAlert.canShow(ctx)
         val intent = alertIntent(ctx, level, bytes)
         val pi = PendingIntent.getActivity(
             ctx, level, intent,
@@ -147,7 +125,8 @@ object Alerts {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(pi)
-        if (s.popupEnabled) b.setFullScreenIntent(pi, true)
+        // only needed when the on-top pop-up can't be used
+        if (s.popupEnabled && !overlayOk) b.setFullScreenIntent(pi, true)
 
         try {
             ctx.getSystemService(NotificationManager::class.java)
@@ -155,15 +134,34 @@ object Alerts {
         } catch (_: Exception) {
         }
 
-        if (s.soundEnabled) AlertPlayer.play(ctx, s.soundUri)
+        if (s.soundEnabled) SoundPlayer.play(ctx, level, s)
 
         if (s.popupEnabled) {
-            try {
-                ctx.startActivity(intent)
-            } catch (_: Exception) {
+            val shown = OverlayAlert.show(ctx, level, bytes, s, willStop = isMax && s.stopMethod != METHOD_NONE)
+            if (!shown) {
+                try {
+                    ctx.startActivity(intent)
+                } catch (_: Exception) {
+                }
             }
-        } else if (isMax && s.autoOpenWifi) {
-            openWifiSettings(ctx)
         }
+
+        if (isMax) Enforcer.schedule(ctx, s)
+    }
+
+    /** Shows the pop-up (and plays the sound) without stopping anything. Used by the Preview buttons. */
+    fun preview(ctx: Context, level: Int, afterSeconds: Int) {
+        val app = ctx.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            val s = Store.settings.value
+            val bytes = (if (level == LEVEL_MAX) s.maxMB else s.warnMB) * 1048576L
+            if (s.soundEnabled) SoundPlayer.play(app, level, s)
+            if (!OverlayAlert.show(app, level, bytes, s, willStop = false, preview = true)) {
+                try {
+                    app.startActivity(alertIntent(app, level, bytes))
+                } catch (_: Exception) {
+                }
+            }
+        }, afterSeconds * 1000L)
     }
 }

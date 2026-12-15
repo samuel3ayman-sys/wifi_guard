@@ -6,19 +6,24 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import kotlin.math.max
 
 class WifiGuardApp : Application() {
     override fun onCreate() {
@@ -28,9 +33,27 @@ class WifiGuardApp : Application() {
     }
 }
 
+/**
+ * Background monitor. It wakes up rarely to stay light on battery and network:
+ *  - screen on: every 30 s
+ *  - screen off: every 10 min
+ *  - close to a limit (within 5 % or 25 MB) or over it: every 15 s
+ * and it checks right away when the screen turns on.
+ */
 class MonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var lastNotifiedBytes = -1L
+    private var lastNotifiedBlocked = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            forceNotification = true
+            wake.trySend(Unit)
+        }
+    }
+    @Volatile private var forceNotification = true
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -38,6 +61,12 @@ class MonitorService : Service() {
         super.onCreate()
         Store.init(this)
         Alerts.createChannels(this)
+        try {
+            val f = IntentFilter(Intent.ACTION_SCREEN_ON)
+            f.addAction(Intent.ACTION_USER_PRESENT)
+            registerReceiver(screenReceiver, f)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -50,37 +79,61 @@ class MonitorService : Service() {
         if (job?.isActive != true) {
             job = scope.launch {
                 // re-check immediately whenever the user changes any setting
-                launch { Store.settings.drop(1).collect { runTick() } }
+                launch { Store.settings.drop(1).collect { runTick(force = true) } }
                 while (isActive) {
-                    runTick()
-                    delay(INTERVAL_MS)
+                    runTick(force = false)
+                    // sleep until the next check, or until the screen turns on
+                    withTimeoutOrNull(nextDelayMs()) { wake.receive() }
                 }
             }
         }
         return START_STICKY
     }
 
-    private fun runTick() {
+    private fun nextDelayMs(): Long {
+        val s = Store.settings.value
+        val usedMB = Store.usage.value.bytes / 1048576.0
+        val near = usedMB >= s.maxMB ||
+            listOf(s.warnMB, s.maxMB).any { abs(it - usedMB) <= max(25.0, it * 0.05) }
+        if (near) return 15_000L
+        val pm = getSystemService(PowerManager::class.java)
+        return if (pm != null && pm.isInteractive) 30_000L else 600_000L
+    }
+
+    private fun runTick(force: Boolean) {
         try {
             if (!Store.settings.value.monitoring) {
                 stopSelf()
                 return
             }
             UsageEngine.tick(this)
-            getSystemService(NotificationManager::class.java)
-                .notify(Alerts.ID_ONGOING, Alerts.ongoing(this))
+            // redraw the notification only when it really changed (about every 5 MB)
+            val bytes = Store.usage.value.bytes
+            val blocked = BlockState.active.value
+            val changed = lastNotifiedBytes < 0 ||
+                abs(bytes - lastNotifiedBytes) >= 5L * 1048576L ||
+                blocked != lastNotifiedBlocked
+            if (changed || force || forceNotification) {
+                lastNotifiedBytes = bytes
+                lastNotifiedBlocked = blocked
+                forceNotification = false
+                getSystemService(NotificationManager::class.java)
+                    .notify(Alerts.ID_ONGOING, Alerts.ongoing(this))
+            }
         } catch (_: Exception) {
         }
     }
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (_: Exception) {
+        }
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
-        private const val INTERVAL_MS = 15_000L
-
         fun start(ctx: Context) {
             try {
                 ContextCompat.startForegroundService(ctx, Intent(ctx, MonitorService::class.java))
@@ -94,7 +147,7 @@ class MonitorService : Service() {
     }
 }
 
-class BootReceiver : BroadcastReceiver() {
+class BootReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         Store.init(context)
         val s = Store.settings.value

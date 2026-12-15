@@ -118,7 +118,7 @@ object Store {
             .apply()
         // When monitoring is switched off, forget the baseline so that traffic
         // used while paused is not added to today's counter later.
-        if (old.monitoring && !new.monitoring) lastTotal = -1L
+        if (old.monitoring && !new.monitoring) { lastTotal = -1L; lastMobile = -1L }
         _settings.value = new
     }
 
@@ -144,9 +144,32 @@ object Store {
         get() = prefs.getLong("lastTotal", -1L)
         set(v) { prefs.edit().putLong("lastTotal", v).apply() }
 
-    var bootTime: Long
-        get() = prefs.getLong("bootTime", 0L)
-        set(v) { prefs.edit().putLong("bootTime", v).apply() }
+    var lastMobile: Long
+        get() = prefs.getLong("lastMobile", -1L)
+        set(v) { prefs.edit().putLong("lastMobile", v).apply() }
+
+    /** SystemClock.elapsedRealtime() of the previous counter reading (restarts at 0 on reboot) */
+    var lastTickElapsed: Long
+        get() = prefs.getLong("lastTickElapsed", 0L)
+        set(v) { prefs.edit().putLong("lastTickElapsed", v).apply() }
+
+    var historyKey: String
+        get() = prefs.getString("historyKey", "") ?: ""
+        set(v) { prefs.edit().putString("historyKey", v).apply() }
+
+    /** "Reset today's counter" when exact stats are used: bytes already used at the moment of reset */
+    var offsetDay: String
+        get() = prefs.getString("offsetDay", "") ?: ""
+        set(v) { prefs.edit().putString("offsetDay", v).apply() }
+
+    var offsetBytes: Long
+        get() = prefs.getLong("offsetBytes", 0L)
+        set(v) { prefs.edit().putLong("offsetBytes", v).apply() }
+
+    fun setOffset(day: String, bytes: Long) {
+        offsetDay = day
+        offsetBytes = bytes
+    }
 
     var warnAlerted: Boolean
         get() = prefs.getBoolean("warnAlerted", false)

@@ -144,6 +144,13 @@ fun DashboardScreen() {
             StatTile("Warn at", formatMB(s.warnMB.toDouble()), Modifier.weight(1f))
         }
 
+        val exact = remember(tick) { UsageEngine.hasUsageAccess(ctx) }
+        Text(
+            if (exact) "Counting with Android's own data-usage stats (exact)."
+            else "Counting with traffic counters (estimate). Allow Usage access below for exact numbers.",
+            color = Pal.Muted, fontSize = 12.sp,
+        )
+
         if (missing.isNotEmpty()) {
             SectionCard {
                 Text("Setup needed", color = Pal.Amber, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -166,7 +173,7 @@ fun DashboardScreen() {
         SectionCard {
             ToggleRow(
                 title = "Background monitoring",
-                subtitle = if (s.monitoring) "Running, checks every 15 seconds, even in other apps" else "Paused, nothing is counted",
+                subtitle = if (s.monitoring) "Running in the background, even in other apps" else "Paused, nothing is counted",
                 checked = s.monitoring,
                 onChange = { on -> setMonitoring(ctx, on) },
             )
@@ -190,7 +197,13 @@ fun DashboardScreen() {
             title = { Text("Reset today's counter?") },
             text = { Text("Today's usage goes back to 0 and alerts can fire again. Past days are kept.") },
             confirmButton = {
-                TextButton(onClick = { Store.resetToday(); confirmReset = false }) { Text("Reset") }
+                TextButton(onClick = {
+                    confirmReset = false
+                    Thread {
+                        UsageEngine.resetToday(ctx)
+                        UsageEngine.tick(ctx)
+                    }.start()
+                }) { Text("Reset") }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
         )
@@ -268,7 +281,7 @@ private fun WeekChart(u: UsageState, s: AppSettings) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(130.dp),
+            .height(165.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -279,12 +292,21 @@ private fun WeekChart(u: UsageState, s: AppSettings) {
                 mb >= s.warnMB -> Pal.Amber
                 else -> Pal.Cyan
             }
-            val h = (100f * (b / peak).toFloat()).dp.coerceAtLeast(4.dp)
+            val h = (90f * (b / peak).toFloat()).dp.coerceAtLeast(4.dp)
             Column(
                 Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
             ) {
+                Text(
+                    formatShort(b),
+                    color = Pal.Text,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(Modifier.height(4.dp))
                 Box(
                     Modifier
                         .width(20.dp)
@@ -293,10 +315,20 @@ private fun WeekChart(u: UsageState, s: AppSettings) {
                         .background(color)
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(dayLabel(d), color = Pal.Muted, fontSize = 11.sp)
+                Text(
+                    if (d == u.day) "Today" else dayLabel(d),
+                    color = Pal.Muted, fontSize = 11.sp, maxLines = 1, softWrap = false,
+                )
             }
         }
     }
+}
+
+/** short label for the chart: "850 MB" or "1.4 GB" */
+private fun formatShort(bytes: Long): String {
+    val mb = bytes / 1048576.0
+    return if (mb >= 1024) String.format(Locale.US, "%.1f GB", mb / 1024.0)
+    else String.format(Locale.US, "%.0f MB", mb)
 }
 
 private fun dayLabel(d: String): String = try {

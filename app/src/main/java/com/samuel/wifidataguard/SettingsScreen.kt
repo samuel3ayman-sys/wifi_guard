@@ -87,29 +87,13 @@ fun SettingsScreen() {
             ) { Text("Open this app's system permissions", color = Pal.Text) }
         }
 
-        if (Permissions.isXiaomi()) {
-            SectionCard {
-                SectionTitle("Xiaomi / Redmi / POCO tips")
-                Text(
-                    "Open the app's permissions and allow: \"Display pop-up windows while running in the background\", " +
-                        "\"Show on Lock screen\", \"Wi-Fi control\" (needed for the Wi-Fi control method), and set Autostart to on. " +
-                        "In the battery settings choose \"No restrictions\".",
-                    color = Pal.Muted, fontSize = 13.sp,
-                )
-                Button(
-                    onClick = { Permissions.openXiaomiPermissions(ctx) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Pal.Cyan, contentColor = Pal.OnAccent),
-                ) { Text("Open Xiaomi permissions", fontWeight = FontWeight.Bold) }
-            }
-        }
-
         SectionCard {
             SectionTitle("Good to know")
             Text(
-                "\u2022 If Accessibility is greyed out, open the app's info page, tap the three dots and choose \"Allow restricted settings\".\n" +
-                    "\u2022 Usage is counted as all traffic minus mobile data, so it can differ a little from your router.\n" +
-                    "\u2022 Wi-Fi control works because this app targets Android 9; on some newest phones the system may still refuse it, so keep \"Try the other methods\" on.",
+                "\u2022 Allow Usage access so the numbers match Android's own data usage exactly, on every phone and tablet. Without it the app only estimates from traffic counters.\n" +
+                    "\u2022 If Accessibility is greyed out, open the app's info page, tap the three dots and choose \"Allow restricted settings\".\n" +
+                    "\u2022 Wi-Fi control works because this app targets Android 9; on some newest phones the system may still refuse it, so keep \"Try the other methods\" on.\n" +
+                    "\u2022 In the battery settings, set this app to unrestricted / never sleeping so monitoring keeps running overnight.",
                 color = Pal.Muted, fontSize = 13.sp,
             )
         }
@@ -120,7 +104,7 @@ fun SettingsScreen() {
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Pal.Muted),
         ) { Text("Reset all settings (keeps limits)") }
 
-        Text("Wi-Fi Data Guard 1.1.0", color = Pal.Muted, fontSize = 12.sp)
+        Text("Wi-Fi Data Guard 1.2.0", color = Pal.Muted, fontSize = 12.sp)
     }
 
     if (confirmReset) {

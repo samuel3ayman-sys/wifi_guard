@@ -17,24 +17,6 @@ data class PermStatus(
 )
 
 object Permissions {
-    fun isXiaomi(): Boolean {
-        val m = Build.MANUFACTURER.lowercase()
-        return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")
-    }
-
-    /** Opens the Xiaomi/MIUI/HyperOS page where "Display pop-up windows while running in the background" lives. */
-    fun openXiaomiPermissions(c: Context) {
-        try {
-            val i = Intent("miui.intent.action.APP_PERM_EDITOR")
-                .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
-                .putExtra("extra_pkgname", c.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            c.startActivity(i)
-        } catch (_: Exception) {
-            launch(c, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))
-        }
-    }
-
     fun openAppDetails(c: Context) {
         launch(c, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))
     }
@@ -55,6 +37,21 @@ object Permissions {
 
     fun all(ctx: Context): List<PermStatus> {
         val list = mutableListOf<PermStatus>()
+
+        list += PermStatus(
+            "Usage access",
+            "Gives exact Wi-Fi numbers that match Android's data usage, the same on every phone and tablet.",
+            UsageEngine.hasUsageAccess(ctx)
+        ) { c ->
+            try {
+                c.startActivity(
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${c.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+                launch(c, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+        }
 
         list += PermStatus(
             "Notifications",
